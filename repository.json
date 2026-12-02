@@ -1,6 +1,6 @@
 {
     "$schema": "https://go.kicad.org/pcm/schemas/v1#/definitions/Repository",
-    "name": "Simple STEP repository",
+    "name": "Simple Tools repository",
     "maintainer": {
         "name": "Vaclav Mach",
         "contact": {
@@ -8,15 +8,15 @@
         }
     },
     "packages": {
-        "url": "https://raw.githubusercontent.com/xx0x/kicad-simple-step/main/packages.json",
-        "sha256": "392469fd2bef9b5392397da2d75e71eb7135b717314cc8fd87e68d74157782f8",
-        "update_timestamp": 1796177601,
-        "update_time_utc": "2026-12-02 02:13:21"
+        "url": "https://raw.githubusercontent.com/xx0x/kicad-simple-tools/main/packages.json",
+        "sha256": "ef28502b125edb83634352a753e737012b646e8fdafc61f6a5466421d548a598",
+        "update_timestamp": 1796237097,
+        "update_time_utc": "2026-12-02 18:44:57"
     },
     "resources": {
-        "url": "https://raw.githubusercontent.com/xx0x/kicad-simple-step/main/resources.zip",
-        "sha256": "c6fde1c1cb4fbf5fb628d27a4c4862dab630eeaeb3df43f4ca71c77f2bfbdd9b",
-        "update_timestamp": 1796177601,
-        "update_time_utc": "2026-12-02 02:13:21"
+        "url": "https://raw.githubusercontent.com/xx0x/kicad-simple-tools/main/resources.zip",
+        "sha256": "077ad6d2d89c96531e630b2e9c20ca7f799fc6928d40e462b57b0e4dd15e2c8b",
+        "update_timestamp": 1796237097,
+        "update_time_utc": "2026-12-02 18:44:57"
     }
 }

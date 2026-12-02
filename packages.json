@@ -20,7 +20,7 @@
             },
             "license": "MIT",
             "resources": {
-                "homepage": "https://github.com/xx0x/kicad-simple-step"
+                "homepage": "https://github.com/xx0x/kicad-simple-tools/tree/main/simple-step"
             },
             "tags": [
                 "step",
@@ -31,11 +31,21 @@
             ],
             "versions": [
                 {
+                    "version": "1.1.1",
+                    "status": "stable",
+                    "kicad_version": "10.0",
+                    "runtime": "ipc",
+                    "download_url": "https://raw.githubusercontent.com/xx0x/kicad-simple-tools/main/dist/kicad-simple-step-1.1.1.zip",
+                    "download_sha256": "61aecf4860967b967adb16b405c40979dbdb4f002d4713c0e7280a25fb322338",
+                    "download_size": 35629,
+                    "install_size": 72499
+                },
+                {
                     "version": "1.1.0",
                     "status": "stable",
                     "kicad_version": "10.0",
                     "runtime": "ipc",
-                    "download_url": "https://raw.githubusercontent.com/xx0x/kicad-simple-step/main/dist/kicad-simple-step-1.1.0.zip",
+                    "download_url": "https://raw.githubusercontent.com/xx0x/kicad-simple-tools/main/dist/kicad-simple-step-1.1.0.zip",
                     "download_sha256": "bca05bc505c38833733c57c45d4f9f1ca9f8f611207a15bfb334f778bda392eb",
                     "download_size": 32730,
                     "install_size": 65132
@@ -45,10 +55,53 @@
                     "status": "stable",
                     "kicad_version": "10.0",
                     "runtime": "ipc",
-                    "download_url": "https://raw.githubusercontent.com/xx0x/kicad-simple-step/main/dist/kicad-simple-step-1.0.0.zip",
+                    "download_url": "https://raw.githubusercontent.com/xx0x/kicad-simple-tools/main/dist/kicad-simple-step-1.0.0.zip",
                     "download_sha256": "795080502eb8869935d49a71bf09efc0255a2864d5c502761fa058be09969831",
                     "download_size": 23055,
                     "install_size": 34466
+                }
+            ]
+        },
+        {
+            "name": "Simple Gerbers",
+            "description": "Gerbers, drill files, BOM and CPL like the JLCPCB plugin makes them - one set per board when a .kicad_pcb holds several.",
+            "description_full": "Adds a button to the PCB editor that saves the board and writes its fabrication files into simple-gerbers/ next to it:\n\n- GERBER-<board>.zip: gerbers and drill files with the JLCPCB plugin's settings, layers and file names.\n- BOM-<board>.csv: the JLCPCB BOM format without the LCSC column (Comment, Designator, Footprint, Quantity).\n- CPL-<board>.csv: the JLCPCB placement format (Designator, Val, Package, Mid X, Mid Y, Rotation, Layer).\n\nA board file with several separate boards (several closed outlines on Edge.Cuts) gets these three files per board, numbered -1, -2, ... Silkscreen is kept on boards without soldermask, where the plain KiCad export would remove it.\n\nRequires the KiCad API to be enabled in Preferences > Plugins.",
+            "identifier": "com.github.xx0x.kicad-simple-gerbers",
+            "type": "plugin",
+            "author": {
+                "name": "Vaclav Mach",
+                "contact": {
+                    "github": "https://github.com/xx0x"
+                }
+            },
+            "maintainer": {
+                "name": "Vaclav Mach",
+                "contact": {
+                    "github": "https://github.com/xx0x"
+                }
+            },
+            "license": "MIT",
+            "resources": {
+                "homepage": "https://github.com/xx0x/kicad-simple-tools/tree/main/simple-gerbers"
+            },
+            "tags": [
+                "gerber",
+                "fabrication",
+                "export",
+                "jlcpcb",
+                "bom",
+                "manufacturing"
+            ],
+            "versions": [
+                {
+                    "version": "1.0.0",
+                    "status": "stable",
+                    "kicad_version": "10.0",
+                    "runtime": "ipc",
+                    "download_url": "https://raw.githubusercontent.com/xx0x/kicad-simple-tools/main/dist/kicad-simple-gerbers-1.0.0.zip",
+                    "download_sha256": "fd887598c62d23cdd94e64de4f4ee6a060f920ddf105ae33053be5372f1aec4b",
+                    "download_size": 25846,
+                    "install_size": 54563
                 }
             ]
         }

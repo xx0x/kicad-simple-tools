@@ -1,0 +1,40 @@
+{
+    "$schema": "https://go.kicad.org/pcm/schemas/v1",
+    "name": "Simple Gerbers",
+    "description": "Gerbers, drill files, BOM and CPL like the JLCPCB plugin makes them - one set per board when a .kicad_pcb holds several.",
+    "description_full": "Adds a button to the PCB editor that saves the board and writes its fabrication files into simple-gerbers/ next to it:\n\n- GERBER-<board>.zip: gerbers and drill files with the JLCPCB plugin's settings, layers and file names.\n- BOM-<board>.csv: the JLCPCB BOM format without the LCSC column (Comment, Designator, Footprint, Quantity).\n- CPL-<board>.csv: the JLCPCB placement format (Designator, Val, Package, Mid X, Mid Y, Rotation, Layer).\n\nA board file with several separate boards (several closed outlines on Edge.Cuts) gets these three files per board, numbered -1, -2, ... Silkscreen is kept on boards without soldermask, where the plain KiCad export would remove it.\n\nRequires the KiCad API to be enabled in Preferences > Plugins.",
+    "identifier": "com.github.xx0x.kicad-simple-gerbers",
+    "type": "plugin",
+    "author": {
+        "name": "Vaclav Mach",
+        "contact": {
+            "github": "https://github.com/xx0x"
+        }
+    },
+    "maintainer": {
+        "name": "Vaclav Mach",
+        "contact": {
+            "github": "https://github.com/xx0x"
+        }
+    },
+    "license": "MIT",
+    "resources": {
+        "homepage": "https://github.com/xx0x/kicad-simple-tools/tree/main/simple-gerbers"
+    },
+    "tags": [
+        "gerber",
+        "fabrication",
+        "export",
+        "jlcpcb",
+        "bom",
+        "manufacturing"
+    ],
+    "versions": [
+        {
+            "version": "1.0.0",
+            "status": "stable",
+            "kicad_version": "10.0",
+            "runtime": "ipc"
+        }
+    ]
+}

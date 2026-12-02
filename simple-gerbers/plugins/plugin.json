@@ -1,0 +1,30 @@
+{
+    "$schema": "https://go.kicad.org/api/schemas/v1",
+    "identifier": "com.github.xx0x.kicad-simple-gerbers",
+    "name": "Simple Gerbers",
+    "description": "Gerbers, drill files, BOM and placement file for JLCPCB-style fabrication - one set per board when the file holds several",
+    "runtime": {
+        "type": "python",
+        "min_version": "3.9"
+    },
+    "actions": [
+        {
+            "identifier": "export",
+            "name": "Simple Gerbers export",
+            "description": "Save the board, then write GERBER-<board>.zip, BOM-<board>.csv and CPL-<board>.csv into simple-gerbers/ next to it (numbered -1, -2, ... for several boards in one file)",
+            "show-button": true,
+            "scopes": [
+                "pcb"
+            ],
+            "entrypoint": "simple_gerbers.py",
+            "icons-light": [
+                "icons/icon-light.png",
+                "icons/icon-light@2x.png"
+            ],
+            "icons-dark": [
+                "icons/icon-dark.png",
+                "icons/icon-dark@2x.png"
+            ]
+        }
+    ]
+}

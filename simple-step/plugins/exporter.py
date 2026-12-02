@@ -34,19 +34,22 @@ Run directly for testing, with Pillow installed::
     python exporter.py path/to/board.kicad_pcb [path/to/kicad-cli]
 """
 
-import math
 import os
 import re
 import shutil
-import struct
-import subprocess
 import sys
 import tempfile
-import time
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageChops
 
+try:
+    import boards
+except ImportError:  # a working copy: the shared code is in common/, two folders up
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..",
+                                    "common"))
+    import boards
 import svgraster
+from boards import ExportError, run  # noqa: F401 - ExportError is part of this module's API
 
 PX_PER_MM = 40.0
 
@@ -71,10 +74,6 @@ SUBSTRATE = (190, 175, 120)
 BARE_COPPER = FINISH_COLOURS["copper"]
 
 LAYERS = ["F.Cu", "F.Mask", "F.SilkS", "B.Cu", "B.Mask", "B.SilkS"]
-
-
-class ExportError(Exception):
-    pass
 
 
 def output_paths(board_path, number=None):
@@ -103,25 +102,23 @@ def export(board_path, kicad_cli, say=print, tick=lambda: None, plan=lambda step
     results = []
     with tempfile.TemporaryDirectory() as tmp:
         say("Reading the board outline...")
-        stl = os.path.join(tmp, "board.stl")
-        run([kicad_cli, "pcb", "export", "stl", "--board-only", "--force", "--output", stl,
-             board_path], "board outline export", tick)
-        boards = read_boards(stl)
-        several = len(boards) > 1
-        plan(2 + len(boards))
+        found = boards.find_boards(kicad_cli, board_path, tmp, tick)
+        several = len(found) > 1
+        plan(2 + len(found))
         outputs = [output_paths(board_path, n + 1 if several else None)
-                   for n in range(len(boards))]
+                   for n in range(len(found))]
 
-        owners = item_owners(board_text, boards) if several else None
-        for n, board in enumerate(boards):
+        owners = boards.item_owners(board_text, found) if several else None
+        for n, board in enumerate(found):
             say("Exporting the STEP (board and parts only){}...".format(
-                " of board {} of {}".format(n + 1, len(boards)) if several else ""))
+                " of board {} of {}".format(n + 1, len(found)) if several else ""))
             x0, y0, x1, y1 = board.bbox
             centre = "{:.4f}x{:.4f}mm".format((x0 + x1) / 2, (y0 + y1) / 2)
             source = board_path
             extra = []
             if several:
-                source = write_single_board(board_path, board_text, owners, n, tmp)
+                source = boards.write_single_board(board_path, board_text, owners, n,
+                                                   os.path.join(tmp, "board-{}".format(n + 1)))
                 extra = ["--define-var", "KIPRJMOD=" + os.path.dirname(board_path)]
             run([kicad_cli, "pcb", "export", "step", "--force", "--user-origin", centre]
                 + extra + ["--output", outputs[n]["step"], source], "STEP export", tick)
@@ -132,10 +129,10 @@ def export(board_path, kicad_cli, say=print, tick=lambda: None, plan=lambda step
         say("Drawing both sides{}...".format(" of every board" if several else ""))
         svg_dir = plot_layers(kicad_cli, board_path, tmp, tick)
         sizes = [(max(1, round((b.bbox[2] - b.bbox[0]) * PX_PER_MM)),
-                  max(1, round((b.bbox[3] - b.bbox[1]) * PX_PER_MM))) for b in boards]
+                  max(1, round((b.bbox[3] - b.bbox[1]) * PX_PER_MM))) for b in found]
         # Layer by layer for all boards, so each layer's SVG is read once.
-        coverages = layer_coverage(svg_dir, [b.bbox for b in boards], sizes, tick)
-        for n, board in enumerate(boards):
+        coverages = layer_coverage(svg_dir, [b.bbox for b in found], sizes, tick)
+        for n, board in enumerate(found):
             x0, y0, x1, y1 = board.bbox
             coverage = coverages[n]
             alpha = board.mask(sizes[n])
@@ -153,165 +150,6 @@ def export(board_path, kicad_cli, say=print, tick=lambda: None, plan=lambda step
             results.append((outputs[n], (x1 - x0, y1 - y0)))
 
     return results
-
-
-def run(command, what, tick):
-    """Run kicad-cli quietly - it chatters about fonts and asserts - and only report what it said
-    if it failed."""
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-    with tempfile.TemporaryFile() as log:
-        process = subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT,
-                                   creationflags=flags)
-        while process.poll() is None:
-            tick()
-            time.sleep(0.05)
-        if process.returncode != 0:
-            log.seek(0)
-            raise ExportError("{} failed:\n{}".format(
-                what, log.read().decode("utf-8", "replace").strip()[-2000:]))
-
-
-class BoardShape:
-    """One board: its bounding box in KiCad's page coordinates (mm, Y down) and the triangles of
-    its top face (from the board-only STL), which together cover exactly the board, minus cutouts
-    and pad holes. Vias are not cut in that body, and do not need to be: the pictures show them
-    as copper, not as holes."""
-
-    GRID_MM = 5.0
-
-    def __init__(self, top):
-        self.top = top
-        xs = [v[0] for t in top for v in t]
-        ys = [-v[1] for t in top for v in t]  # STL is Y up, KiCad Y down
-        self.bbox = (min(xs), min(ys), max(xs), max(ys))
-        self._grid = None
-
-    def _cells(self):
-        """Triangles by 5 mm cell of the bounding box, so a point is only tested against the
-        few triangles around it."""
-        if self._grid is None:
-            self._grid = {}
-            x0, y0 = self.bbox[0], self.bbox[1]
-            for triangle in self.top:
-                xs = [v[0] for v in triangle]
-                ys = [-v[1] for v in triangle]
-                for i in range(int((min(xs) - x0) // self.GRID_MM),
-                               int((max(xs) - x0) // self.GRID_MM) + 1):
-                    for j in range(int((min(ys) - y0) // self.GRID_MM),
-                                   int((max(ys) - y0) // self.GRID_MM) + 1):
-                        self._grid.setdefault((i, j), []).append(triangle)
-        return self._grid
-
-    def mask(self, size):
-        x0, y0, x1, y1 = self.bbox
-        sx, sy = size[0] / (x1 - x0), size[1] / (y1 - y0)
-        mask = Image.new("L", size, 0)
-        draw = ImageDraw.Draw(mask)
-        for triangle in self.top:
-            draw.polygon([((x - x0) * sx, (-y - y0) * sy) for x, y, _ in triangle], fill=255)
-        return mask
-
-    def contains(self, x, y):
-        """Whether the point (mm, KiCad coordinates) is on this board's top face."""
-        x0, y0, x1, y1 = self.bbox
-        if not (x0 <= x <= x1 and y0 <= y <= y1):
-            return False
-        cell = (int((x - x0) // self.GRID_MM), int((y - y0) // self.GRID_MM))
-        for (ax, ay, _), (bx, by, _), (cx, cy, _) in self._cells().get(cell, ()):
-            ay, by, cy = -ay, -by, -cy
-            d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by)
-            d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy)
-            d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay)
-            if not ((d1 < 0 or d2 < 0 or d3 < 0) and (d1 > 0 or d2 > 0 or d3 > 0)):
-                return True
-        return False
-
-    def distance(self, x, y, limit=float("inf")):
-        """Distance from the point to this board's top face (0 on it). A point in a pad hole or
-        a cutout is close to the board around it, unlike the board's bounding box, which can
-        reach over a neighbouring board (an L-shaped board around a smaller one). Gives up and
-        returns ``limit`` when the board is no closer than that."""
-        x0, y0, x1, y1 = self.bbox
-        if math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1)) >= limit:
-            return limit
-        if self.contains(x, y):
-            return 0.0
-        best = limit
-        for triangle in self.top:
-            corners = [(v[0], -v[1]) for v in triangle]
-            xs, ys = [c[0] for c in corners], [c[1] for c in corners]
-            if (min(xs) - best > x or max(xs) + best < x
-                    or min(ys) - best > y or max(ys) + best < y):
-                continue
-            for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1]):
-                dx, dy = bx - ax, by - ay
-                length = dx * dx + dy * dy
-                t = ((x - ax) * dx + (y - ay) * dy) / length if length else 0.0
-                t = max(0.0, min(1.0, t))
-                best = min(best, math.hypot(x - ax - t * dx, y - ay - t * dy))
-        return best
-
-
-def read_boards(stl_path):
-    """The separate boards in a board-only STL: pieces of its top face that share no vertex.
-    Numbered from the top of the sheet down, and left to right within a row of boards whose
-    heights overlap."""
-    triangles = read_stl(stl_path)
-    if not triangles:
-        raise ExportError("The board outline export came out empty - is Edge.Cuts closed?")
-    top_z = max(v[2] for t in triangles for v in t[1:])
-    top = [t[1:] for t in triangles
-           if t[0][2] > 0.99 and min(v[2] for v in t[1:]) > top_z - 1e-3]
-
-    parent = list(range(len(top)))
-
-    def find(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    first = {}
-    for i, triangle in enumerate(top):
-        for v in triangle:
-            key = (round(v[0], 4), round(v[1], 4))
-            if key in first:
-                a, b = find(i), find(first[key])
-                if a != b:
-                    parent[a] = b
-            else:
-                first[key] = i
-    pieces = {}
-    for i, triangle in enumerate(top):
-        pieces.setdefault(find(i), []).append(triangle)
-    boards = [BoardShape(p) for p in pieces.values()]
-
-    boards.sort(key=lambda b: (b.bbox[1], b.bbox[0]))
-    rows = []
-    for board in boards:
-        if rows and board.bbox[1] < max(b.bbox[3] for b in rows[-1]):
-            rows[-1].append(board)
-        else:
-            rows.append([board])
-    return [board for row in rows for board in sorted(row, key=lambda b: b.bbox[0])]
-
-
-def read_stl(path):
-    """Triangles as (normal, a, b, c) tuples of (x, y, z), from an ASCII or binary STL."""
-    with open(path, "rb") as f:
-        data = f.read()
-    if data[:5] == b"solid" and b"facet" in data[:1000]:
-        number = r"\s+([-+0-9.eE]+)"
-        pattern = re.compile(("facet normal" + number * 3 + r"\s+outer loop"
-                              + (r"\s+vertex" + number * 3) * 3).encode())
-        triangles = []
-        for match in pattern.finditer(data):
-            values = [float(v) for v in match.groups()]
-            triangles.append(tuple(tuple(values[i:i + 3]) for i in range(0, 12, 3)))
-        return triangles
-    count = struct.unpack_from("<I", data, 80)[0]
-    return [tuple(tuple(struct.unpack_from("<3f", data, 84 + 50 * i + 12 * j)) for j in range(4))
-            for i in range(count)]
 
 
 def plot_layers(kicad_cli, board_path, tmp, tick):
@@ -338,100 +176,6 @@ def layer_coverage(svg_dir, bboxes, sizes, tick):
             coverage[n][layer] = svgraster.coverage(os.path.join(svg_dir, name), bbox, size)
             tick()
     return coverage
-
-
-# Top-level items of a .kicad_pcb that can belong to one board. Of those, only footprints and the
-# board outline matter to a board-and-parts STEP, so only they are sorted out; everything else
-# stays in every copy, where the STEP export ignores it.
-_COORDINATE = re.compile(r"\((?:xy|start|end|mid|center|at)\s+(-?[\d.]+)\s+(-?[\d.]+)")
-
-
-def item_owners(board_text, boards):
-    """For each footprint and board outline item in the file: its (start, end) in the text and
-    the index of the board it belongs to."""
-    owners = []
-    for start, end in _top_level_items(board_text):
-        item = board_text[start:end]
-        head = re.match(r"\((\w+)", item).group(1)
-        if head == "footprint":
-            match = _COORDINATE.search(item)
-            points = [(float(match.group(1)), float(match.group(2)))] if match else []
-        elif '(layer "Edge.Cuts")' in item:
-            points = [(float(x), float(y)) for x, y in _COORDINATE.findall(item)]
-        else:
-            continue
-        if points:
-            owners.append((start, end, _owner(points, boards)))
-    return owners
-
-
-def write_single_board(board_path, board_text, owners, index, tmp):
-    """Write a copy of the board file holding only board ``index``'s outline and footprints
-    (``owners`` from item_owners()), next to a copy of the project file, and return its path."""
-    keep = []
-    position = 0
-    for start, end, owner in owners:
-        if owner != index:
-            keep.append(board_text[position:start])
-            position = end
-    keep.append(board_text[position:])
-    stem = os.path.splitext(os.path.basename(board_path))[0]
-    folder = os.path.join(tmp, "board-{}".format(index + 1))
-    os.makedirs(folder)
-    path = os.path.join(folder, stem + ".kicad_pcb")
-    with open(path, "w", encoding="utf-8") as f:
-        f.write("".join(keep))
-    project = os.path.splitext(board_path)[0] + ".kicad_pro"
-    if os.path.exists(project):
-        shutil.copy(project, os.path.join(folder, stem + ".kicad_pro"))
-    return path
-
-
-def _owner(points, boards):
-    """The board most of ``points`` lie on, else the board nearest to them (a footprint's anchor
-    can sit in one of its own pad holes, which is on no board at all)."""
-    votes = [sum(1 for x, y in points if b.contains(x, y)) for b in boards]
-    if max(votes):
-        return votes.index(max(votes))
-    best, owner = float("inf"), 0
-    for n, board in enumerate(boards):
-        for x, y in points:
-            d = board.distance(x, y, best)
-            if d < best:
-                best, owner = d, n
-    return owner
-
-
-def _top_level_items(text):
-    """(start, end) of each item directly inside the file's outer list, honouring quoted
-    strings."""
-    depth = 0
-    start = None
-    quoted = False
-    escaped = False
-    for i, c in enumerate(text):
-        if quoted:
-            if escaped:
-                escaped = False
-            elif c == "\\":
-                escaped = True
-            elif c == '"':
-                quoted = False
-            continue
-        if c == '"':
-            quoted = True
-        elif c == "(":
-            depth += 1
-            if depth == 2:
-                start = i
-        elif c == ")":
-            if depth == 2 and start is not None:
-                end = i + 1
-                if end < len(text) and text[end] == "\n":
-                    end += 1
-                yield start, end
-                start = None
-            depth -= 1
 
 
 def paint_side(copper, mask_open, silk, alpha, mask, silk_colour, finish, substrate):

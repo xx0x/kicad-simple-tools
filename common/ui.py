@@ -1,30 +1,19 @@
-"""Toolbar action: save the open board, export it with exporter.py next to the board file, and say
-how it went.
+"""Shared by the Simple tools' toolbar actions: the open board's file, and a small progress window
+that becomes the result message.
 
-KiCad runs this in the plugin's own virtual environment and tells it where to reach the running
-editor through KICAD_API_SOCKET and KICAD_API_TOKEN, which kicad-python picks up by itself.
+KiCad runs a plugin in its own virtual environment and tells it where to reach the running editor
+through KICAD_API_SOCKET and KICAD_API_TOKEN, which kicad-python picks up by itself.
 
-The board is saved first because the export works from the file on disk, through kicad-cli, and
-should match what is on screen.
-
-A small window shows which step is running - the export takes a while, and a button that seems
-to do nothing gets clicked again - and is replaced by the result at the end. Both use wxPython,
-which KiCad ships with its own Python and makes visible to the plugin's environment. The plugin is
-a process of its own, though, not part of KiCad, and on macOS a process like that starts in the
-background: its windows open behind the editor, where nobody sees them. So before showing
-anything it turns itself into an accessory app (no Dock icon) and brings itself to the front, and
-its windows stay on top. Without wx, progress and result only go to the console.
+The window uses wxPython, which KiCad ships with its own Python and makes visible to the plugin's
+environment. The plugin is a process of its own, though, not part of KiCad, and on macOS a
+process like that starts in the background: its windows open behind the editor, where nobody
+sees them. So before showing anything it turns itself into an accessory app (no Dock icon) and
+brings itself to the front, and its windows stay on top. Without wx, progress and result only go
+to the console.
 """
 
 import os
 import sys
-import traceback
-
-from kipy import KiCad
-
-import exporter
-
-TITLE = "Simple STEP export"
 
 
 def board_path(board):
@@ -32,37 +21,6 @@ def board_path(board):
     if os.path.isabs(name):
         return name
     return os.path.join(board.get_project().path, name)
-
-
-def run_export(ui):
-    """Save and export the open board. Returns (message, is_error)."""
-    try:
-        kicad = KiCad()
-        board = kicad.get_board()
-        path = board_path(board)
-        ui.say("Saving " + os.path.basename(path) + "...")
-        board.save()
-        results = exporter.export(path, kicad.get_kicad_binary_path("kicad-cli"),
-                                  say=ui.say, tick=ui.tick, plan=ui.plan)
-    except exporter.ExportError as error:
-        return "Export failed:\n\n" + str(error), True
-    except Exception:
-        return "Export failed:\n\n" + traceback.format_exc(), True
-    return result_message(os.path.dirname(path), results), False
-
-
-def result_message(folder, results):
-    """What was written, and the size each board's pictures cover."""
-    names = "\n".join(os.path.basename(p) for outputs, _ in results for p in outputs.values())
-    if len(results) == 1:
-        sizes = "The pictures cover the board outline exactly: {:g} x {:g} mm.".format(
-            *results[0][1])
-    else:
-        boards = "\n".join("Board {}: {:g} x {:g} mm".format(n + 1, *size)
-                           for n, (_, size) in enumerate(results))
-        sizes = ("The file holds {} boards. Each board's pictures cover its outline exactly:\n"
-                 "{}".format(len(results), boards))
-    return "Export OK, these files were created in\n{}:\n\n{}\n\n{}".format(folder, names, sizes)
 
 
 def bring_to_front():
@@ -96,13 +54,12 @@ def bring_to_front():
 
 
 class Ui:
-    """The progress window while exporting, then the result. Falls back to the console without wx."""
+    """The progress window while exporting, then the result. Falls back to the console without
+    wx. ``steps`` is how many steps to expect until plan() says otherwise."""
 
-    # Saving, then the steps exporter.export() announces: three for a single board, until it
-    # reports more through plan().
-    STEPS = 4
-
-    def __init__(self):
+    def __init__(self, title, steps):
+        self.title = title
+        self.STEPS = steps
         self.step = 0
         try:
             import wx
@@ -112,7 +69,7 @@ class Ui:
         self.wx = wx
         self.app = wx.App()
         bring_to_front()
-        self.window = wx.Dialog(None, title=TITLE, style=wx.CAPTION | wx.STAY_ON_TOP)
+        self.window = wx.Dialog(None, title=self.title, style=wx.CAPTION | wx.STAY_ON_TOP)
         self.label = wx.StaticText(self.window, label="Starting...")
         self.gauge = wx.Gauge(self.window, range=self.STEPS, size=(420, -1))
         column = wx.BoxSizer(wx.VERTICAL)
@@ -148,7 +105,7 @@ class Ui:
             return
         wx = self.wx
         self.window.Destroy()
-        dialog = wx.Dialog(None, title=TITLE, style=wx.DEFAULT_DIALOG_STYLE | wx.STAY_ON_TOP)
+        dialog = wx.Dialog(None, title=self.title, style=wx.DEFAULT_DIALOG_STYLE | wx.STAY_ON_TOP)
         icon = wx.StaticBitmap(dialog, bitmap=wx.ArtProvider.GetBitmap(
             wx.ART_ERROR if error else wx.ART_INFORMATION, wx.ART_MESSAGE_BOX))
         text = wx.StaticText(dialog, label=message)
@@ -164,14 +121,3 @@ class Ui:
         dialog.Raise()
         dialog.ShowModal()
         dialog.Destroy()
-
-
-def main():
-    ui = Ui()
-    message, error = run_export(ui)
-    ui.finish(message, error)
-    return 1 if error else 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())

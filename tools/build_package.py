@@ -127,7 +127,7 @@ def main():
     now = datetime.datetime.fromtimestamp(int(time.time()), datetime.timezone.utc)
     dump(os.path.join(ROOT, "repository.json"), {
         "$schema": "https://go.kicad.org/pcm/schemas/v1#/definitions/Repository",
-        "name": "kicad-simple-step by Vaclav Mach",
+        "name": "Simple STEP repository",
         "maintainer": metadata["maintainer"],
         "packages": resource(os.path.join(ROOT, "packages.json"), now),
         "resources": resource(resources, now),

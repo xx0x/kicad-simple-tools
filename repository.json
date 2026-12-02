@@ -9,14 +9,14 @@
     },
     "packages": {
         "url": "https://raw.githubusercontent.com/xx0x/kicad-simple-step/main/packages.json",
-        "sha256": "9dd9944dc2e406e3eae4a6992c2b47eb4a94decfaf9c7b9c71ad3fe806730c51",
-        "update_timestamp": 1791455508,
-        "update_time_utc": "2026-10-08 10:31:48"
+        "sha256": "392469fd2bef9b5392397da2d75e71eb7135b717314cc8fd87e68d74157782f8",
+        "update_timestamp": 1796177601,
+        "update_time_utc": "2026-12-02 02:13:21"
     },
     "resources": {
         "url": "https://raw.githubusercontent.com/xx0x/kicad-simple-step/main/resources.zip",
         "sha256": "c6fde1c1cb4fbf5fb628d27a4c4862dab630eeaeb3df43f4ca71c77f2bfbdd9b",
-        "update_timestamp": 1791455508,
-        "update_time_utc": "2026-10-08 10:31:48"
+        "update_timestamp": 1796177601,
+        "update_time_utc": "2026-12-02 02:13:21"
     }
 }

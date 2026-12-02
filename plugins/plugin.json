@@ -11,7 +11,7 @@
         {
             "identifier": "export",
             "name": "Simple STEP export",
-            "description": "Save the board, then write <board>-simple.step, <board>-simple-top.png and <board>-simple-bottom.png next to it",
+            "description": "Save the board, then write <board>-simple.step, <board>-simple-top.png and <board>-simple-bottom.png next to it (numbered -1, -2, ... for several boards in one file)",
             "show-button": true,
             "scopes": [
                 "pcb"

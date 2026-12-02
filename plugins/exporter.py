@@ -208,8 +208,9 @@ def layer_coverage(kicad_cli, board_path, bbox, size, tmp, tick):
 
 def paint_side(copper, mask_open, silk, alpha, mask, silk_colour, finish, substrate):
     """Layer one face the way it is built: bare board with copper on it, the soldermask over both,
-    substrate or plated finish where the mask is open, then silkscreen on top - except on
-    openings, where the fab clips it.
+    substrate or plated finish where the mask is open, then silkscreen on top - except on exposed
+    copper (pads and anything else plated), where the fab clips it. Silkscreen on bare board in a
+    mask opening is still printed, so a board without soldermask (one big opening) keeps it.
 
     ``mask`` and ``silk_colour`` are (r, g, b, opacity). An opaque mask covers the copper, which
     only shows as plain lightening rather than a copper tint: pours cover most of a board, and
@@ -224,7 +225,8 @@ def paint_side(copper, mask_open, silk, alpha, mask, silk_colour, finish, substr
     image.paste(mask_on_copper, mask=ImageChops.multiply(copper, covered))
     image.paste(substrate, mask=ImageChops.multiply(mask_open, ImageChops.invert(copper)))
     image.paste(finish, mask=ImageChops.multiply(mask_open, copper))
-    silk_mask = ImageChops.multiply(silk, covered)
+    exposed_copper = ImageChops.multiply(mask_open, copper)
+    silk_mask = ImageChops.multiply(silk, ImageChops.invert(exposed_copper))
     if silk_colour[3] < 1:
         silk_mask = silk_mask.point(lambda v: round(v * silk_colour[3]))
     image.paste(silk_colour[:3], mask=silk_mask)

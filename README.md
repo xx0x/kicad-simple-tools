@@ -18,6 +18,19 @@ The pictures show copper, soldermask, pad finish and silkscreen in the colours s
 
 To use them, put each picture on its face of the board, centred on the STEP's origin and scaled to the board's width and height. When the export finishes, the plugin shows the board's size.
 
+### Several boards in one file
+
+A `.kicad_pcb` can hold several separate boards, each with its own closed outline on Edge.Cuts, for example a main board and a front panel board drawn next to each other. The plugin then writes the three files for each board, numbered from the top of the sheet down, and left to right within a row:
+
+| File                          | Contents                                          |
+| ----------------------------- | ------------------------------------------------- |
+| `<board>-simple-1.step`       | The first board and its parts, centred on its own outline. |
+| `<board>-simple-1-top.png`    | Its top side.                                     |
+| `<board>-simple-1-bottom.png` | Its bottom side.                                  |
+| `<board>-simple-2.step` …     | The same for the second board, and so on.         |
+
+A file with a single board keeps the names without a number. Each STEP holds only its board's outline and the footprints placed on it; each picture covers only its board's outline.
+
 ## Requirements
 
 - KiCad 10.0 or newer.

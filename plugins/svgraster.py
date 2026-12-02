@@ -14,6 +14,7 @@ Pillow draws without anti-aliasing, so each strip of the picture is drawn at sev
 resolution and scaled down. Strips keep the memory small on big boards.
 """
 
+import functools
 import math
 import re
 import xml.etree.ElementTree as ET
@@ -58,6 +59,7 @@ def coverage(svg_path, bbox, size):
     return image
 
 
+@functools.lru_cache(maxsize=1)
 def read_shapes(svg_path):
     """Everything visible in the SVG, in drawing order, in millimetres."""
     tree = ET.parse(svg_path)

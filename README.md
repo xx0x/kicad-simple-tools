@@ -14,7 +14,7 @@ The plugin adds a button to the PCB editor's toolbar. Clicking it saves the boar
 | `<board>-simple-top.png`    | The top side, as seen from above.                                                                                                         |
 | `<board>-simple-bottom.png` | The bottom side, as seen from below, so it's mirrored compared to KiCad's view.                                                           |
 
-The pictures show copper, soldermask, pad finish and silkscreen in the colours set in the board's stackup, at 40 px/mm (about 1000 dpi). Each one covers exactly the board outline's bounding box. The area outside the outline, cutouts and pad holes are transparent.
+The pictures show copper, soldermask, pad finish and silkscreen in the colours set in the board's stackup, at 40 px/mm (about 1000 dpi). A custom colour's opacity is kept too: with a transparent soldermask (for example `#00000000`), the bare board and the copper under the mask show through. Each one covers exactly the board outline's bounding box. The area outside the outline, cutouts and pad holes are transparent.
 
 To use them, put each picture on its face of the board, centred on the STEP's origin and scaled to the board's width and height. When the export finishes, the plugin shows the board's size.
 

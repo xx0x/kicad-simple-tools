@@ -17,7 +17,8 @@ Everything comes from kicad-cli, so it works from the saved board file:
   body the STEP has, and its bounding box;
 - a black-and-white PDF of each copper, mask and silkscreen layer, rasterised with pdfium and
   cropped to that box, gives how much of each pixel every layer covers;
-- the colours come from the stackup in the .kicad_pcb file.
+- the colours come from the stackup in the .kicad_pcb file, including their opacity: a custom
+  colour such as ``#00000000`` (a fully transparent mask) lets the board and copper show through.
 
 Run directly for testing, with Pillow and pypdfium2 installed::
 
@@ -53,8 +54,11 @@ MASK_COLOURS = {
 }
 SILK_COLOURS = {"white": (238, 238, 235), "black": (20, 20, 20), "yellow": (230, 200, 40)}
 FINISH_COLOURS = {"gold": (212, 168, 72), "silver": (196, 198, 200), "copper": (190, 120, 70)}
-# Bare FR4, seen where the mask is open and there is no copper.
+# Bare FR4, seen where the mask is open and there is no copper, unless the stackup gives the
+# dielectric a custom colour.
 SUBSTRATE = (190, 175, 120)
+# Unplated copper, seen through a transparent soldermask.
+BARE_COPPER = FINISH_COLOURS["copper"]
 
 LAYERS = ["F.Cu", "F.Mask", "F.SilkS", "B.Cu", "B.Mask", "B.SilkS"]
 
@@ -102,11 +106,12 @@ def export(board_path, kicad_cli, say=print, tick=lambda: None):
         alpha = shape.mask(size)
         colours = stackup_colours(board_text)
         finish = finish_colour(colours["finish"])
+        substrate = colour(colours["dielectric"], {}, None, SUBSTRATE)[:3]
         for side, p in (("top", "F"), ("bottom", "B")):
             image = paint_side(
                 coverage[p + ".Cu"], coverage[p + ".Mask"], coverage[p + ".SilkS"], alpha,
                 colour(colours[p + ".Mask"], MASK_COLOURS, "green"),
-                colour(colours[p + ".SilkS"], SILK_COLOURS, "white"), finish)
+                colour(colours[p + ".SilkS"], SILK_COLOURS, "white"), finish, substrate)
             if side == "bottom":
                 image = image.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             dpi = PX_PER_MM * 25.4
@@ -211,26 +216,40 @@ def layer_coverage(kicad_cli, board_path, bbox, size, tmp, tick):
     return coverage
 
 
-def paint_side(copper, mask_open, silk, alpha, mask, silk_colour, finish):
-    """Layer one face the way it is built: mask over bare board, a little lighter where copper
-    runs under it, substrate or plated finish where the mask is open, then silkscreen on top -
-    except on openings, where the fab clips it.
+def paint_side(copper, mask_open, silk, alpha, mask, silk_colour, finish, substrate):
+    """Layer one face the way it is built: bare board with copper on it, the soldermask over both,
+    substrate or plated finish where the mask is open, then silkscreen on top - except on
+    openings, where the fab clips it.
 
-    The copper shows through as plain lightening rather than a copper tint: pours cover most of a
-    board, and tinting them turns a black board brown."""
-    mask_on_copper = tuple(round(c + (255 - c) * 0.08) for c in mask)
+    ``mask`` and ``silk_colour`` are (r, g, b, opacity). An opaque mask covers the copper, which
+    only shows as plain lightening rather than a copper tint: pours cover most of a board, and
+    tinting them turns a black board brown. A see-through mask is blended over the bare board and
+    the copper by its opacity, so a fully transparent one shows them as they are."""
+    rgb, opacity = mask[:3], mask[3]
+    lighter = tuple(c + (255 - c) * 0.08 for c in rgb)
+    mask_on_board = blend(substrate, rgb, opacity)
+    mask_on_copper = blend(BARE_COPPER, lighter, opacity)
     covered = ImageChops.invert(mask_open)
-    image = Image.new("RGB", alpha.size, mask)
+    image = Image.new("RGB", alpha.size, mask_on_board)
     image.paste(mask_on_copper, mask=ImageChops.multiply(copper, covered))
-    image.paste(SUBSTRATE, mask=ImageChops.multiply(mask_open, ImageChops.invert(copper)))
+    image.paste(substrate, mask=ImageChops.multiply(mask_open, ImageChops.invert(copper)))
     image.paste(finish, mask=ImageChops.multiply(mask_open, copper))
-    image.paste(silk_colour, mask=ImageChops.multiply(silk, covered))
+    silk_mask = ImageChops.multiply(silk, covered)
+    if silk_colour[3] < 1:
+        silk_mask = silk_mask.point(lambda v: round(v * silk_colour[3]))
+    image.paste(silk_colour[:3], mask=silk_mask)
     image.putalpha(alpha)
     return image
 
 
+def blend(below, above, opacity):
+    """``above`` laid over ``below`` with the given opacity (0-1), as a whole-number colour."""
+    return tuple(round(b + (a - b) * opacity) for b, a in zip(below, above))
+
+
 def stackup_colours(board_text):
-    """Read the mask and silk colour of each side and the copper finish from the board's stackup."""
+    """Read the mask and silk colour of each side, the colour of the (first) dielectric and the
+    copper finish from the board's stackup."""
     stackup = board_text[board_text.find("(stackup"):] if "(stackup" in board_text else ""
     colours = {}
     for layer in ("F.SilkS", "F.Mask", "B.Mask", "B.SilkS"):
@@ -238,15 +257,28 @@ def stackup_colours(board_text):
                           stackup, re.S)
         found = match and re.search(r'\(color "([^"]+)"\)', match.group(1))
         colours[layer] = found.group(1) if found else None
+    dielectric = re.search(r'\(layer "dielectric \d+"(.*?)(?=\(layer "|\(copper_finish|$)', stackup,
+                           re.S)
+    found = dielectric and re.search(r'\(color "([^"]+)"\)', dielectric.group(1))
+    colours["dielectric"] = found.group(1) if found else None
     finish = re.search(r'\(copper_finish "([^"]+)"\)', stackup)
     colours["finish"] = finish.group(1) if finish else None
     return colours
 
 
-def colour(value, table, fallback):
-    if value and value.startswith("#") and len(value) >= 7:
-        return tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
-    return table.get((value or "").lower(), table[fallback])
+def colour(value, table, fallback, default=None):
+    """A stackup colour as (r, g, b, opacity 0-1). KiCad writes custom colours as #RRGGBB or
+    #RRGGBBAA; named ones are looked up in ``table`` and are opaque. Unknown names give
+    ``table[fallback]``, or ``default`` when there is no fallback."""
+    if value and value.startswith("#") and len(value) in (7, 9):
+        try:
+            rgb = tuple(int(value[i:i + 2], 16) for i in (1, 3, 5))
+            opacity = int(value[7:9], 16) / 255 if len(value) == 9 else 1.0
+            return rgb + (opacity,)
+        except ValueError:
+            pass
+    rgb = table.get((value or "").lower()) or (table[fallback] if fallback else default)
+    return tuple(rgb) + (1.0,)
 
 
 def finish_colour(value):

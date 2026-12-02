@@ -15,12 +15,13 @@ Everything comes from kicad-cli, so it works from the saved board file:
 
 - a board-only STL gives the board's exact shape - outline, cutouts and pad holes - from the same
   body the STEP has, and its bounding box;
-- a black-and-white PDF of each copper, mask and silkscreen layer, rasterised with pdfium and
-  cropped to that box, gives how much of each pixel every layer covers;
+- a black-and-white SVG of each copper, mask and silkscreen layer, rasterised by svgraster.py and
+  cropped to that box, gives how much of each pixel every layer covers (the PDF plots place thick
+  text wrongly in KiCad 10, so they are not used);
 - the colours come from the stackup in the .kicad_pcb file, including their opacity: a custom
   colour such as ``#00000000`` (a fully transparent mask) lets the board and copper show through.
 
-Run directly for testing, with Pillow and pypdfium2 installed::
+Run directly for testing, with Pillow installed::
 
     python exporter.py path/to/board.kicad_pcb [path/to/kicad-cli]
 """
@@ -34,11 +35,11 @@ import sys
 import tempfile
 import time
 
-import pypdfium2
 from PIL import Image, ImageChops, ImageDraw
 
+import svgraster
+
 PX_PER_MM = 40.0
-PT_PER_MM = 72 / 25.4
 
 # Our own pictures are big on purpose; Pillow would otherwise refuse them as a decompression bomb.
 Image.MAX_IMAGE_PIXELS = None
@@ -183,35 +184,24 @@ def read_stl(path):
 
 
 def layer_coverage(kicad_cli, board_path, bbox, size, tmp, tick):
-    """Plot each layer black-on-white to PDF and rasterise it cropped to ``bbox``, as how much of
+    """Plot each layer black-on-white to SVG and rasterise it cropped to ``bbox``, as how much of
     each pixel the layer covers (0-255).
 
-    KiCad plots onto the drawing sheet in its own page coordinates, so cropping is a matter of
-    cutting the page down to the board's bounding box.
+    KiCad plots in its own page coordinates, the same ones the STL is in, so cropping is a matter
+    of drawing only the board's bounding box.
     """
-    pdf_dir = os.path.join(tmp, "pdf")
-    run([kicad_cli, "pcb", "export", "pdf", "--mode-separate", "--black-and-white",
-         "--drill-shape-opt", "2", "--layers", ",".join(LAYERS), "--output", pdf_dir,
-         board_path], "layer plot", tick)
-    x0, y0, x1, y1 = bbox
+    svg_dir = os.path.join(tmp, "svg")
+    run([kicad_cli, "pcb", "export", "svg", "--mode-multi", "--black-and-white",
+         "--exclude-drawing-sheet", "--page-size-mode", "0", "--drill-shape-opt", "2",
+         "--layers", ",".join(LAYERS), "--output", svg_dir, board_path], "layer plot", tick)
     coverage = {}
     for layer in LAYERS:
         # kicad-cli names the files after the layer's long name: F.SilkS becomes F_Silkscreen.
-        suffix = "-" + layer.replace(".", "_").replace("SilkS", "Silkscreen") + ".pdf"
-        name = next((n for n in os.listdir(pdf_dir) if n.endswith(suffix)), None)
+        suffix = "-" + layer.replace(".", "_").replace("SilkS", "Silkscreen") + ".svg"
+        name = next((n for n in os.listdir(svg_dir) if n.endswith(suffix)), None)
         if name is None:
             raise ExportError("kicad-cli did not plot " + layer)
-        page = pypdfium2.PdfDocument(os.path.join(pdf_dir, name))[0]
-        width, height = page.get_size()
-        crop = (x0 * PT_PER_MM, height - y1 * PT_PER_MM, width - x1 * PT_PER_MM, y0 * PT_PER_MM)
-        if min(crop) < 0:
-            raise ExportError("The board reaches outside its drawing sheet - move it onto the "
-                              "sheet or pick a bigger one")
-        grey = page.render(scale=PX_PER_MM / PT_PER_MM, crop=crop, grayscale=True).to_pil()
-        grey = grey.convert("L")
-        if grey.size != size:
-            grey = grey.resize(size)
-        coverage[layer] = ImageChops.invert(grey)
+        coverage[layer] = svgraster.coverage(os.path.join(svg_dir, name), bbox, size)
         tick()
     return coverage
 

@@ -3,4 +3,3 @@ kicad-python>=0.4
 # system protobuf that kicad-python cannot use.
 protobuf>=5.29,<6
 pillow>=9.1
-pypdfium2>=4
